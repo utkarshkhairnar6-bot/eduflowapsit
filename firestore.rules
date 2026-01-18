@@ -1,0 +1,94 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function getUser() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    
+    function isTeacher() {
+      return isAuthenticated() && getUser().role == 'teacher';
+    }
+    
+    function isStudent() {
+      return isAuthenticated() && getUser().role == 'student';
+    }
+    
+    // Users collection
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+      allow update: if isOwner(userId);
+      allow delete: if false; // Don't allow deleting users
+    }
+    
+    // Classes collection
+    match /classes/{classId} {
+      allow read: if isAuthenticated() && (
+        resource.data.teacherId == request.auth.uid ||
+        request.auth.uid in resource.data.studentIds
+      );
+      allow create: if isTeacher();
+      allow update: if isAuthenticated() && (
+        resource.data.teacherId == request.auth.uid ||
+        (isStudent() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentIds', 'updatedAt']))
+      );
+      allow delete: if isTeacher() && resource.data.teacherId == request.auth.uid;
+    }
+    
+    // Materials collection
+    match /materials/{materialId} {
+      allow read: if isAuthenticated();
+      allow create: if isTeacher();
+      allow update: if isTeacher() && resource.data.teacherId == request.auth.uid;
+      allow delete: if isTeacher() && resource.data.teacherId == request.auth.uid;
+    }
+    
+    // Assignments collection
+    match /assignments/{assignmentId} {
+      allow read: if isAuthenticated();
+      allow create: if isTeacher();
+      allow update: if isTeacher() && resource.data.teacherId == request.auth.uid;
+      allow delete: if isTeacher() && resource.data.teacherId == request.auth.uid;
+    }
+    
+    // Submissions collection
+    match /submissions/{submissionId} {
+      allow read: if isAuthenticated() && (
+        isTeacher() ||
+        resource.data.studentId == request.auth.uid
+      );
+      allow create: if isStudent();
+      allow update: if isTeacher() || isOwner(resource.data.studentId);
+      allow delete: if isOwner(resource.data.studentId);
+    }
+    
+    // Tests collection
+    match /tests/{testId} {
+      allow read: if isAuthenticated();
+      allow create: if isTeacher();
+      allow update: if isTeacher() && resource.data.teacherId == request.auth.uid;
+      allow delete: if isTeacher() && resource.data.teacherId == request.auth.uid;
+    }
+    
+    // Test Attempts collection
+    match /testAttempts/{attemptId} {
+      allow read: if isAuthenticated() && (
+        isTeacher() ||
+        resource.data.studentId == request.auth.uid
+      );
+      allow create: if isStudent();
+      allow update: if false; // Don't allow updating test attempts
+      allow delete: if false; // Don't allow deleting test attempts
+    }
+  }
+}

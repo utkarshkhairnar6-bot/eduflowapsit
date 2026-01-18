@@ -1,0 +1,52 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isTeacher() {
+      return request.auth != null && 
+             firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'teacher';
+    }
+    
+    function isStudent() {
+      return request.auth != null && 
+             firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'student';
+    }
+    
+    function isValidFileSize(maxSizeInMB) {
+      return request.resource.size < maxSizeInMB * 1024 * 1024;
+    }
+    
+    function isValidPDF() {
+      return request.resource.contentType == 'application/pdf';
+    }
+    
+    function isValidImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+    
+    // Materials - only teachers can upload PDFs
+    match /materials/{classId}/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if isTeacher() && isValidPDF() && isValidFileSize(10);
+      allow delete: if isTeacher();
+    }
+    
+    // Submissions - students can upload PDFs or images
+    match /submissions/{assignmentId}/{studentId}/{fileName} {
+      allow read: if isAuthenticated() && (
+        isTeacher() || 
+        request.auth.uid == studentId
+      );
+      allow write: if isAuthenticated() && 
+                      request.auth.uid == studentId && 
+                      (isValidPDF() || isValidImage()) && 
+                      isValidFileSize(10);
+      allow delete: if isAuthenticated() && request.auth.uid == studentId;
+    }
+  }
+}
